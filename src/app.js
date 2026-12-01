@@ -85,7 +85,7 @@ function matches(s, { filmList = false } = {}) {   // filmList: Auswahl im Film-
   if (filters.cinemaId !== 'alle' && s.locationId !== Number(filters.cinemaId)) return false
   if (filters.favOnly && !favCinemas.has(s.locationId)) return false
   if (filters.version !== 'alle' && s.version !== filters.version) return false
-  if (filters.format !== 'alle' && filters.format !== 'egal' && !s.formats?.includes(filters.format)) return false
+  if (filters.format !== 'alle' && !s.formats?.includes(filters.format)) return false
   if (filters.time.includes(':') && s.time < filters.time) return false
   if (filmList) return true
   if (filters.film !== 'alle' && s.filmKey !== filters.film) return false
@@ -250,7 +250,7 @@ function renderDayGroup(date, cards) {
     </section>`
 }
 
-function hasActiveFilters() { return filters.favOnly || !['alle', 'egal'].includes(filters.format) || filters.time.includes(':') || filters.search || filters.cinemaId !== 'alle' || filters.film !== 'alle' || filters.version !== 'alle' }
+function hasActiveFilters() { return filters.favOnly || filters.format !== 'alle' || filters.time.includes(':') || filters.search || filters.cinemaId !== 'alle' || filters.film !== 'alle' || filters.version !== 'alle' }
 
 function renderFilmPane() {
   const shows = upcomingFiltered()
@@ -571,7 +571,7 @@ function renderFilters() {
   const selectStyle = active => `${field} flex:1; min-width:0; -webkit-appearance:none; appearance:none; background-image:linear-gradient(45deg, transparent 50%, rgba(255,255,255,0.6) 50%), linear-gradient(135deg, rgba(255,255,255,0.6) 50%, transparent 50%); background-position:calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size:5px 5px; background-repeat:no-repeat; padding-right:26px; text-overflow:ellipsis;${active ? ' border-color:rgba(253,186,116,0.6);' : ''}`
   // Format-Menü nur mit Formaten, die es in der Stadt gibt
   const formats = ['IMAX', '3D', 'ScreenX'].filter(f => screenings.some(s => s.formats?.includes(f) && cinemasById.get(s.locationId)?.city === filters.city))
-  if (!formats.includes(filters.format)) filters.format = filters.format === 'egal' ? 'egal' : 'alle'
+  if (!formats.includes(filters.format)) filters.format = 'alle'
   const films = filmOptions()
   return `
     <div class="glass rounded-2xl p-3 mb-5" style="display:flex; flex-direction:column; gap:8px;">
@@ -592,19 +592,17 @@ function renderFilters() {
         </div>
       </div>
       <div style="display:flex; flex-wrap:wrap; gap:8px;">
-        <button type="button" id="film-btn" data-film-list ${formats.length ? 'data-fmt ' : ''}aria-haspopup="dialog" aria-label="Film wählen" style="${selectStyle(filters.film !== 'alle')} flex:1 1 109px; text-align:left; white-space:nowrap; overflow:hidden; cursor:pointer; font-size:16px;${formats.length ? ' flex-basis:55%; box-sizing:border-box;' : ''}">${esc(films.find(f => f[0] === filters.film)?.[1] || 'Alle Filme')}</button>
-        ${formats.length ? `<select id="format-select" aria-label="Format" style="${selectStyle(formats.includes(filters.format))} ${narrow} flex:1 1 30%; box-sizing:border-box;">
-          <option value="alle" hidden ${filters.format === 'alle' ? 'selected' : ''}>Format</option>
-          <option value="egal" ${filters.format === 'egal' ? 'selected' : ''}>Alle</option>
+        <button type="button" id="film-btn" data-film-list ${formats.length ? 'data-fmt ' : ''}aria-haspopup="dialog" aria-label="Film wählen" style="${selectStyle(filters.film !== 'alle')} flex:1 1 109px; text-align:left; white-space:nowrap; overflow:hidden; cursor:pointer; font-size:16px;${formats.length ? ' flex-basis:40%; box-sizing:border-box;' : ''}">${esc(films.find(f => f[0] === filters.film)?.[1] || 'Alle Filme')}</button>
+        ${formats.length ? `<select id="format-select" aria-label="Format" style="${selectStyle(formats.includes(filters.format))} ${narrow} flex:1 1 40%; box-sizing:border-box;">
+          <option value="alle">Alle Formate</option>
           ${formats.map(f => `<option value="${f}" ${filters.format === f ? 'selected' : ''}>${f}</option>`).join('')}
         </select>` : ''}
-        <select id="time-select" aria-label="Zeit" style="${selectStyle(filters.time.includes(':'))} ${narrow} flex:1 1 101px;">
-          <option value="alle" hidden ${filters.time === 'alle' ? 'selected' : ''}>Zeit</option>
-          <option value="egal" ${filters.time === 'egal' ? 'selected' : ''}>Egal</option>
+        <select id="time-select" aria-label="Zeit" style="${selectStyle(filters.time.includes(':'))} ${narrow} flex:1 1 116px;">
+          <option value="alle">Alle Zeiten</option>
           ${['18', '19', '20', '21'].map(h => `<option value="${h}:00" ${filters.time === h + ':00' ? 'selected' : ''}>ab ${h} Uhr</option>`).join('')}
         </select>
-        <select id="version-select" aria-label="Sprache" style="${selectStyle(filters.version !== 'alle')} ${narrow} flex:1 1 90px;">
-          <option value="alle">Sprache</option>
+        <select id="version-select" aria-label="Sprache" style="${selectStyle(filters.version !== 'alle')} ${narrow} flex:1 1 132px;">
+          <option value="alle">Alle Sprachen</option>
           ${[['DF', 'Deutsch'], ['OmU', 'OmU'], ['OmeU', 'OmeU'], ['OV', 'OV']].map(([v, label]) => `<option value="${v}" ${filters.version === v ? 'selected' : ''}>${label}</option>`).join('')}
         </select>
       </div>
@@ -677,9 +675,9 @@ const GUIDE = [
   ]],
   ['Filme', [
     ['Überblick', 'Das Programm der nächsten zwei Wochen, eine Karte pro Film und Tag. Darunter stehen die Kinos mit allen Uhrzeiten. Vorstellungen, die heute schon begonnen haben, sind ausgeblendet.'],
-    ['Filtern und suchen', 'Oben die Stadt wählen, darunter per Auswahlmenü Kino, Film und Sprache (Deutsch, OmU, OmeU, OV). „Zeit“ zeigt nur Vorstellungen ab 18, 19, 20 oder 21 Uhr („Egal“ hebt das wieder auf). „Alle Filme“ öffnet eine alphabetische Liste der Filme, die bei der gewählten Stadt, dem Kino und der Sprache laufen; scrollst Du darin nach unten, erscheint rechts eine Leiste A–Z (Buchstabe antippen springt zum ersten Film mit diesem Anfangsbuchstaben) und unten „↑ Alle Filme“, das Dich wieder an den Anfang bringt. Über die Suchleiste suchst Du frei nach einem Film oder Kino. Über der Liste steht, wie viele Filme und Vorstellungen passen.'],
+    ['Filtern und suchen', 'Oben die Stadt wählen, darunter per Auswahlmenü Kino, Film und Sprache (Deutsch, OmU, OmeU, OV). „Alle Zeiten“ lässt sich auf Vorstellungen ab 18, 19, 20 oder 21 Uhr einschränken. „Alle Filme“ öffnet eine alphabetische Liste der Filme, die bei der gewählten Stadt, dem Kino und der Sprache laufen; scrollst Du darin nach unten, erscheint rechts eine Leiste A–Z (Buchstabe antippen springt zum ersten Film mit diesem Anfangsbuchstaben) und unten „↑ Alle Filme“, das Dich wieder an den Anfang bringt. Über die Suchleiste suchst Du frei nach einem Film oder Kino. Über der Liste steht, wie viele Filme und Vorstellungen passen.'],
     ['Lieblingskinos', 'In jeder Filmkarte steht neben dem Kinonamen ein Stern: antippen markiert das Kino als Lieblingskino (★), nochmal antippen hebt es wieder auf. Der Stern-Knopf neben Berlin/Leipzig zeigt dann nur noch Lieblingskinos mit ihren Filmen; das Kino-Menü listet nur sie. Die Lieblingskinos werden auf diesem Gerät gespeichert.'],
-    ['Sprachfassung', 'Unter der Uhrzeit steht die Fassung: OmU = Original mit deutschen Untertiteln, OmeU = Original mit englischen Untertiteln, OV = Original ohne Untertitel. Ohne Zusatz läuft die deutsche Fassung (DF). Davor steht das Format, falls besonders: IMAX, 3D oder ScreenX (Leinwand, die an den Seitenwänden weiterläuft). Das Menü „Format“ zeigt nur Vorstellungen in diesem Format; es listet nur Formate, die es in der Stadt gibt.'],
+    ['Sprachfassung', 'Unter der Uhrzeit steht die Fassung: OmU = Original mit deutschen Untertiteln, OmeU = Original mit englischen Untertiteln, OV = Original ohne Untertitel. Ohne Zusatz läuft die deutsche Fassung (DF). Davor steht das Format, falls besonders: IMAX, 3D oder ScreenX (Leinwand, die an den Seitenwänden weiterläuft). Das Menü „Alle Formate“ zeigt nur Vorstellungen in diesem Format; es listet nur Formate, die es in der Stadt gibt.'],
     ['Uhrzeit antippen', 'Öffnet das Menü der Vorstellung: {herz} „Merken“, {haken} „Dabei“, {ticket} Tickets und Kalender ({apple} Apple, {google} Google). Gemerkte Uhrzeiten sind rosa, „Dabei“ grün. Nach jeder Änderung erscheint unten kurz „Rückgängig“.'],
     ['Icon-Leiste', '{trailer} Trailer (YouTube-Suche), {cinema} Suche auf cinema.de, {filmdienst} Filmkritik auf filmdienst.de, {imdb} IMDb, {share} Teilen.'],
     ['NEU', 'Filme, die seit Deinem letzten Besuch ins Programm gekommen sind.'],
