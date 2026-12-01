@@ -412,17 +412,32 @@ async function scrapeZooPalast() {
 
 async function scrapeUci() {
   const url = 'https://www.uci-kinowelt.de/kinoprogramm/berlin-east-side-gallery/82/list'
-  // GitHub-Runner bekommen per fetch 403 (Bot-Schutz), dann im echten Browser
-  const html = await fetchText(url).catch(() => renderHtml(url, '.film-container'))
+  let html
+  // GitHub-Runner bekommen von UCI 403 (Bot-Schutz, nicht umgehen): dann das öffentliche Wochenprogramm bei kinoprogramm.com (ohne IMAX-Angabe)
+  try { html = await fetchText(url) } catch (e) { console.log(`  uci: ${e.message}, nehme kinoprogramm.com`); return scrapeUciKinoprogramm() }
   const $ = cheerio.load(html)
   return $('.film-container').map((_, el) => {
     const title = $(el).find('.film-container__description__text__eventtitle').text().trim()
     return $(el).find('a.badge-performance[data-date]').map((_, a) => {
-      const d = $(a).attr('data-date')
+      const d = $(a).attr('data-date'), v = $(a).attr('data-version') || ''
       return { title, date: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`, time: parseTime($(a).attr('data-time')), locationId: 42,
-        version: /\bomu\b/i.test($(a).attr('data-version')) ? 'OmU' : /\bov\b/i.test($(a).attr('data-version')) ? 'OV' : 'DF',
-        ticketUrl: $(a).attr('href') || url, source: 'uci', imax: /\bimax\b/i.test($(a).attr('data-version')) }
+        version: /\bomeu\b/i.test(v) ? 'OmeU' : /\bomu\b/i.test(v) ? 'OmU' : /\bov\b/i.test(v) ? 'OV' : 'DF',
+        ticketUrl: $(a).attr('href') || url, source: 'uci', imax: /\bimax\b/i.test(v) }
     }).get()
+  }).get()
+}
+
+async function scrapeUciKinoprogramm() {
+  const base = 'https://www.kinoprogramm.com'
+  const $ = cheerio.load(await fetchText(base + '/kino/berlin/uci-kinowelt-berlin-east-side-gallery-%7C-luxe-91577'))
+  return $('[data-kino-week-film]').map((_, el) => {
+    const link = $(el).find('a.text-lg').first()
+    return $(el).find('[data-kino-week-day]').map((_, day) => $(day).find('[data-kino-week-version]').map((_, g) => {
+      const v = $(g).attr('data-kino-week-version')   // deutsch, deutschexpn, originalfassung, ovexpn, original-mit-untertiteln, hindi-omu …
+      return $(g).find('.kino-week-time').map((_, t) => ({ title: link.text().trim(), date: $(day).attr('data-kino-week-day'), time: parseTime($(t).text()), locationId: 42,
+        version: /englisch/.test(v) ? 'OmeU' : /omu|untertitel/.test(v) ? 'OmU' : /^(original|ov)/.test(v) ? 'OV' : 'DF',
+        ticketUrl: base + (link.attr('href') || '').replace(/\|/g, '%7C'), source: 'kinoprogramm' })).get()
+    }).get()).get()
   }).get()
 }
 
