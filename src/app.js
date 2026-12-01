@@ -47,7 +47,7 @@ const VERSION_LABEL = { DF: 'Deutsche Fassung', OmU: 'Original mit deutschen Unt
 let currentUser = null
 let screenings = []          // films.json: eine Zeile pro Vorstellung
 let byId = new Map()         // String(id) -> Vorstellung
-let filters = { city: 'Berlin', cinemaId: 'alle', film: 'alle', version: 'alle', time: 'alle', dates: [], search: '', favOnly: loadData('favOnly') === true }
+let filters = { city: 'Berlin', cinemaId: 'alle', film: 'alle', version: 'alle', imax: false, time: 'alle', dates: [], search: '', favOnly: loadData('favOnly') === true }
 let favCinemas = new Set(loadData('favCinemas') || [])   // Lieblingskinos (IDs), nur auf diesem Gerät
 let bookmarked = loadData('bookmarked') || []   // Vorstellungs-IDs als Strings; Server (cine_bookmarks) ist maßgeblich
 let going = loadData('going') || []
@@ -85,6 +85,7 @@ function matches(s, { filmList = false } = {}) {   // filmList: Auswahl im Film-
   if (filters.cinemaId !== 'alle' && s.locationId !== Number(filters.cinemaId)) return false
   if (filters.favOnly && !favCinemas.has(s.locationId)) return false
   if (filters.version !== 'alle' && s.version !== filters.version) return false
+  if (filters.imax && !s.imax) return false
   if (filters.time.includes(':') && s.time < filters.time) return false
   if (filmList) return true
   if (filters.film !== 'alle' && s.filmKey !== filters.film) return false
@@ -159,7 +160,7 @@ const ICON = {
 
 function chipInner(s, st) {
   const mark = st === 'going' ? '✓ ' : st === 'bookmarked' ? '♡ ' : ''
-  return `<span>${mark}${esc(s.time)}</span>${s.version !== 'DF' ? `<small>${esc(s.version)}</small>` : ''}`
+  return `<span>${mark}${esc(s.time)}</span>${s.version !== 'DF' || s.imax ? `<small>${[s.imax && 'IMAX', s.version !== 'DF' && esc(s.version)].filter(Boolean).join(' ')}</small>` : ''}`
 }
 function chipLabel(s, st) {
   return `${s.time} Uhr, ${cinemasById.get(s.locationId).name}${s.version !== 'DF' ? ', ' + s.version : ''}${st === 'going' ? ', dabei' : st === 'bookmarked' ? ', gemerkt' : ''}`
@@ -249,7 +250,7 @@ function renderDayGroup(date, cards) {
     </section>`
 }
 
-function hasActiveFilters() { return filters.favOnly || filters.time.includes(':') || filters.search || filters.cinemaId !== 'alle' || filters.film !== 'alle' || filters.version !== 'alle' }
+function hasActiveFilters() { return filters.favOnly || filters.imax || filters.time.includes(':') || filters.search || filters.cinemaId !== 'alle' || filters.film !== 'alle' || filters.version !== 'alle' }
 
 function renderFilmPane() {
   const shows = upcomingFiltered()
@@ -568,6 +569,9 @@ function renderFilters() {
   const field = 'width:100%; min-height:44px; padding:10px 12px; border-radius:10px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.08); color:white; outline:none;'
   const narrow = 'padding-left:8px; padding-right:20px; background-position:calc(100% - 13px) 50%, calc(100% - 8px) 50%;'
   const selectStyle = active => `${field} flex:1; min-width:0; -webkit-appearance:none; appearance:none; background-image:linear-gradient(45deg, transparent 50%, rgba(255,255,255,0.6) 50%), linear-gradient(135deg, rgba(255,255,255,0.6) 50%, transparent 50%); background-position:calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size:5px 5px; background-repeat:no-repeat; padding-right:26px; text-overflow:ellipsis;${active ? ' border-color:rgba(253,186,116,0.6);' : ''}`
+  // IMAX-Knopf nur, wenn die Stadt IMAX-Vorstellungen hat
+  const hasImax = screenings.some(s => s.imax && cinemasById.get(s.locationId)?.city === filters.city)
+  if (!hasImax) filters.imax = false
   const films = filmOptions()
   return `
     <div class="glass rounded-2xl p-3 mb-5" style="display:flex; flex-direction:column; gap:8px;">
@@ -576,6 +580,7 @@ function renderFilters() {
           ${['Berlin', 'Leipzig'].map(c => `<button type="button" data-city="${c}" aria-pressed="${filters.city === c}" class="syne text-sm font-semibold" style="${segBtn(filters.city === c)}">${c}</button>`).join('')}
         </div>
           <button type="button" data-fav-filter aria-pressed="${filters.favOnly}" aria-label="Nur Lieblingskinos zeigen" title="Nur Lieblingskinos" style="width:52px; flex-shrink:0; border-radius:10px; cursor:pointer; font-size:22px; line-height:1; ${filters.favOnly ? 'background:linear-gradient(135deg,rgba(159,29,63,0.55),rgba(249,115,22,0.45)); border:1px solid rgba(253,186,116,0.6); color:#fde047;' : 'background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.07); color:rgba(255,255,255,0.65);'}">${filters.favOnly ? '★' : '☆'}</button>
+          ${hasImax ? `<button type="button" data-imax-filter aria-pressed="${filters.imax}" aria-label="Nur IMAX-Vorstellungen zeigen" title="Nur IMAX" class="syne" style="width:56px; flex-shrink:0; border-radius:10px; cursor:pointer; font-size:12px; font-weight:700; ${filters.imax ? 'background:linear-gradient(135deg,rgba(159,29,63,0.55),rgba(249,115,22,0.45)); border:1px solid rgba(253,186,116,0.6); color:white;' : 'background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.07); color:rgba(255,255,255,0.65);'}">IMAX</button>` : ''}
       </div>
       <div style="display:flex; gap:8px;">
         <select id="cinema-select" aria-label="Kino" style="${selectStyle(filters.cinemaId !== 'alle')}">
@@ -670,7 +675,7 @@ const GUIDE = [
     ['Überblick', 'Das Programm der nächsten zwei Wochen, eine Karte pro Film und Tag. Darunter stehen die Kinos mit allen Uhrzeiten. Vorstellungen, die heute schon begonnen haben, sind ausgeblendet.'],
     ['Filtern und suchen', 'Oben die Stadt wählen, darunter per Auswahlmenü Kino, Film und Sprache (Deutsch, OmU, OmeU, OV). „Zeit“ zeigt nur Vorstellungen ab 18, 19, 20 oder 21 Uhr („Egal“ hebt das wieder auf). „Alle Filme“ öffnet eine alphabetische Liste der Filme, die bei der gewählten Stadt, dem Kino und der Sprache laufen; scrollst Du darin nach unten, erscheint rechts eine Leiste A–Z (Buchstabe antippen springt zum ersten Film mit diesem Anfangsbuchstaben) und unten „↑ Alle Filme“, das Dich wieder an den Anfang bringt. Über die Suchleiste suchst Du frei nach einem Film oder Kino. Über der Liste steht, wie viele Filme und Vorstellungen passen.'],
     ['Lieblingskinos', 'In jeder Filmkarte steht neben dem Kinonamen ein Stern: antippen markiert das Kino als Lieblingskino (★), nochmal antippen hebt es wieder auf. Der Stern-Knopf neben Berlin/Leipzig zeigt dann nur noch Lieblingskinos mit ihren Filmen; das Kino-Menü listet nur sie. Die Lieblingskinos werden auf diesem Gerät gespeichert.'],
-    ['Sprachfassung', 'Unter der Uhrzeit steht die Fassung: OmU = Original mit deutschen Untertiteln, OmeU = Original mit englischen Untertiteln, OV = Original ohne Untertitel. Ohne Zusatz läuft die deutsche Fassung (DF).'],
+    ['Sprachfassung', 'Unter der Uhrzeit steht die Fassung: OmU = Original mit deutschen Untertiteln, OmeU = Original mit englischen Untertiteln, OV = Original ohne Untertitel. Ohne Zusatz läuft die deutsche Fassung (DF). „IMAX“ markiert IMAX-Vorstellungen; der IMAX-Knopf neben dem Stern zeigt nur diese (erscheint nur, wenn es in der Stadt welche gibt).'],
     ['Uhrzeit antippen', 'Öffnet das Menü der Vorstellung: {herz} „Merken“, {haken} „Dabei“, {ticket} Tickets und Kalender ({apple} Apple, {google} Google). Gemerkte Uhrzeiten sind rosa, „Dabei“ grün. Nach jeder Änderung erscheint unten kurz „Rückgängig“.'],
     ['Icon-Leiste', '{trailer} Trailer (YouTube-Suche), {cinema} Suche auf cinema.de, {filmdienst} Filmkritik auf filmdienst.de, {imdb} IMDb, {share} Teilen.'],
     ['NEU', 'Filme, die seit Deinem letzten Besuch ins Programm gekommen sind.'],
@@ -1027,6 +1032,7 @@ function onClick(e) {
   if (d.shareCard) return shareCard(d.shareCard)
   if (d.shareShow) return shareShow(d.shareShow)
   if (d.favCinema) return toggleFavCinema(Number(d.favCinema))
+  if ('imaxFilter' in d) { filters.imax = !filters.imax; return refreshFilters() }
   if ('favFilter' in d) { filters.favOnly = !filters.favOnly; filters.cinemaId = 'alle'; saveData('favOnly', filters.favOnly); return refreshFilters() }
   if (d.city) { filters.city = d.city; filters.cinemaId = 'alle'; return refreshFilters() }
   if (d.date) { filters.dates = filters.dates.includes(d.date) ? filters.dates.filter(x => x !== d.date) : [...filters.dates, d.date]; return renderView() }
@@ -1034,7 +1040,7 @@ function onClick(e) {
   if ('calNext' in d) { calendarOffset++; return renderView() }
   if ('calToday' in d) { calendarOffset = 0; return renderView() }
   if ('clearDates' in d) { filters.dates = []; return renderView() }
-  if ('resetFilters' in d) { filters.favOnly = false; saveData('favOnly', false); filters.cinemaId = 'alle'; filters.film = 'alle'; filters.time = 'alle'; filters.version = 'alle'; filters.search = ''; searchTyped = false; return refreshFilters() }
+  if ('resetFilters' in d) { filters.favOnly = false; saveData('favOnly', false); filters.cinemaId = 'alle'; filters.film = 'alle'; filters.time = 'alle'; filters.version = 'alle'; filters.imax = false; filters.search = ''; searchTyped = false; return refreshFilters() }
   if ('dismissTip' in d) { saveData('tipSeen', true); t.closest('[data-first-tip]')?.remove(); return }
   if ('openHelp' in d) return openHelp()
   if ('closeHelp' in d) return closeHelp()

@@ -308,7 +308,7 @@ async function scrapeSchauburg() {   // Links relativ zu <base href> = Domain
 
 // ─── CineStar (Programmseite zeigt nur Filmkacheln; die Spielzeiten stehen gerendert auf jeder Filmseite) ─
 
-const CINESTAR = [['berlin-kino-in-der-kulturbrauerei', 13], ['kino-berlin-cubix-am-alexanderplatz', 28], ['kino-leipzig', 39]]
+const CINESTAR = [['berlin-kino-in-der-kulturbrauerei', 13], ['kino-berlin-cubix-am-alexanderplatz', 28], ['kino-leipzig', 39], ['kino-berlin-tegel', 41]]
 
 async function scrapeCinestarCinema(slug, locationId) {
   const page = await (await browser()).newPage()
@@ -329,7 +329,7 @@ async function scrapeCinestarCinema(slug, locationId) {
         let date = null, fmt = ''
         for (const l of block.split('\n').map(s => s.trim()).filter(Boolean)) {
           if (/^(heute|morgen)$|^[a-z]{2},?\s*\d{1,2}\.\d{1,2}\.?$/i.test(l)) { date = parseDate(l); fmt = ''; continue }
-          if (/^\d{1,2}:\d{2}$/.test(l)) { if (date) out.push({ title, date, time: parseTime(l), locationId, version: detectVersion(fmt), ticketUrl: url, source: 'cinestar' }); continue }
+          if (/^\d{1,2}:\d{2}$/.test(l)) { if (date) out.push({ title, date, time: parseTime(l), locationId, version: detectVersion(fmt), ticketUrl: url, source: 'cinestar', imax: /\bimax\b/i.test(fmt) }); continue }
           fmt = l   // "2D", "OV", "Original (Untertitel)" … gilt für die folgenden Zeiten
         }
       } catch (e) { console.log(`  ⚠️ cinestar ${url}: ${e.message}`) }
@@ -408,6 +408,22 @@ async function scrapeZooPalast() {
   } finally { await page.close() }
 }
 
+// ─── UCI (statische Programmliste: je Film ein Block, jede Vorstellung ein Link mit data-date/data-time/data-version) ─
+
+async function scrapeUci() {
+  const url = 'https://www.uci-kinowelt.de/kinoprogramm/berlin-east-side-gallery/82/list'
+  const $ = cheerio.load(await fetchText(url))
+  return $('.film-container').map((_, el) => {
+    const title = $(el).find('.film-container__description__text__eventtitle').text().trim()
+    return $(el).find('a.badge-performance[data-date]').map((_, a) => {
+      const d = $(a).attr('data-date')
+      return { title, date: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`, time: parseTime($(a).attr('data-time')), locationId: 42,
+        version: /\bomu\b/i.test($(a).attr('data-version')) ? 'OmU' : /\bov\b/i.test($(a).attr('data-version')) ? 'OV' : 'DF',
+        ticketUrl: $(a).attr('href') || url, source: 'uci', imax: /\bimax\b/i.test($(a).attr('data-version')) }
+    }).get()
+  }).get()
+}
+
 async function scrapeCinemotion() {
   const url = 'https://berlin.cinemotion-kino.de/programmuebersicht/'
   const page = await (await browser()).newPage()
@@ -440,7 +456,7 @@ async function scrapeCinemotion() {
 
 // ─── Ablauf ─────────────────────────────────────────────────────────────────
 
-const SCRAPERS = { cinestar: scrapeCinestar, passage: scrapePassage, cineding: scrapeCineding, regina: scrapeRegina, yorck: scrapeYorck, kinoheld: scrapeKinoheld, cinetixx: scrapeCinetixx, babylon: scrapeBabylon, arsenal: scrapeArsenal, brotfabrik: scrapeBrotfabrik, cinemotion: scrapeCinemotion, schauburg: scrapeSchauburg, zoopalast: scrapeZooPalast }
+const SCRAPERS = { cinestar: scrapeCinestar, passage: scrapePassage, cineding: scrapeCineding, regina: scrapeRegina, yorck: scrapeYorck, kinoheld: scrapeKinoheld, cinetixx: scrapeCinetixx, babylon: scrapeBabylon, arsenal: scrapeArsenal, brotfabrik: scrapeBrotfabrik, cinemotion: scrapeCinemotion, schauburg: scrapeSchauburg, zoopalast: scrapeZooPalast, uci: scrapeUci }
 
 async function main() {
   const only = process.argv[2]
@@ -457,7 +473,7 @@ async function main() {
 
   const from = today(), to = lastDay()
   all = all.filter(s => s.title && s.date && s.time && s.date >= from && s.date <= to)
-    .map(s => ({ ...s, title: niceTitle(s.title), filmKey: filmKey(s.title) }))
+    .map(s => { const { imax, ...r } = s; return { ...r, title: niceTitle(s.title), filmKey: filmKey(s.title), ...(imax || /\bimax\b/i.test(s.title) ? { imax: true } : {}) } })
   // Kinos ohne Ergebnis (Seite down, Umbau): alte Vorstellungen behalten statt sie verschwinden zu lassen
   const got = new Set(all.map(s => s.locationId))
   const kept = old.filter(s => !got.has(s.locationId) && s.date >= from)

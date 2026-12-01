@@ -54,6 +54,8 @@ export const CINEMAS = [
   { id: 38, name: 'Regina Palast', city: 'Leipzig' },
   { id: 39, name: 'CineStar Leipzig', city: 'Leipzig' },
   { id: 40, name: 'Schauburg', city: 'Leipzig' },
+  { id: 41, name: 'CineStar Tegel', city: 'Berlin' },
+  { id: 42, name: 'UCI Luxe East Side Gallery', city: 'Berlin' },
 ]
 
 // index.html startet den Abruf schon vor dem Bundle (window.__filmsP); nur beim ersten Aufruf nutzbar, danach frisch laden
