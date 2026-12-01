@@ -414,7 +414,12 @@ async function scrapeUci() {
   const url = 'https://www.uci-kinowelt.de/kinoprogramm/berlin-east-side-gallery/82/list'
   let html
   // GitHub-Runner bekommen von UCI 403 (Bot-Schutz, nicht umgehen): dann das öffentliche Wochenprogramm bei kinoprogramm.com (ohne IMAX-Angabe)
-  try { html = await fetchText(url) } catch (e) { console.log(`  uci: ${e.message}, nehme kinoprogramm.com`); return scrapeUciKinoprogramm() }
+  try { html = await fetchText(url) } catch (e) {
+    console.log(`  uci: ${e.message}, nehme kinoprogramm.com + IMAX von cinema.de`)
+    const [shows, imax] = await Promise.all([scrapeUciKinoprogramm(), uciImaxFromCinemaDe().catch(err => { console.log(`  cinema.de: ${err.message}`); return new Set() })])
+    for (const s of shows) if (imax.has(`${s.date} ${s.time} ${normFilm(s.title)}`)) s.imax = true
+    return shows
+  }
   const $ = cheerio.load(html)
   return $('.film-container').map((_, el) => {
     const title = $(el).find('.film-container__description__text__eventtitle').text().trim()
@@ -425,6 +430,21 @@ async function scrapeUci() {
         ticketUrl: $(a).attr('href') || url, source: 'uci', imax: /\bimax\b/i.test(v) }
     }).get()
   }).get()
+}
+
+const normFilm = t => String(t).toLowerCase().replace(/\([^)]*\)/g, '').replace(/[^a-z0-9äöüß]+/g, '')
+// cinema.de: Tagesprogramm (8 Tage) mit "(Imax)" im Titel; nur zur IMAX-Markierung der kinoprogramm.com-Daten
+async function uciImaxFromCinemaDe() {
+  const out = new Set(), base = 'https://www.cinema.de/kino/kinoprogramm/berlin/uci-kinowelt-berlin-east-side-gallery-luxe'
+  const days = cheerio.load(await fetchText(base))('#edit-day option').map((_, o) => o.attribs.value).get().filter(Boolean)
+  for (const day of days) {
+    const $ = cheerio.load(await fetchText(`${base}?day=${day}`))
+    $('.screenings-by-theater').each((_, el) => {
+      const title = $(el).find('.movie').text().trim()
+      if (/\(imax\)/i.test(title)) $(el).find('.screening-time').each((_, t) => { out.add(`${day} ${parseTime($(t).text())} ${normFilm(title)}`) })
+    })
+  }
+  return out
 }
 
 async function scrapeUciKinoprogramm() {
