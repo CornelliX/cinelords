@@ -135,4 +135,4 @@ input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 
 @media (max-width: 340px) { .header-tagline { font-size: 1.75vw !important; } }
 
 /* Film | Zeit | Sprache passen erst ab ~374 px in eine Zeile, darunter bekommt der Film eine eigene */
-@media (max-width: 373px) { #film-btn { flex-basis: 100% !important; } }
+@media (max-width: 373px) { #film-btn:not([data-fmt]) { flex-basis: 100% !important; } }

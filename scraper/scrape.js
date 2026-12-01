@@ -55,6 +55,8 @@ function detectVersion(...texts) {
 // ov/of/df sind auch englische Wörter ("Of Mice and Men"): nur in Klammern oder am Titelende entfernen
 const TITLE_NOISE = /\s*[([]?\b(omu|omdu|omeu|om\s*e?\.?\s*u|o\.v\.|3d|2d|imax|dolby\s*atmos)\b[)\]]?\s*|\s*[([](ov|of|df)[)\]]\s*|\s+(ov|of|df|o\.v\.)\s*$/gi
 const FSK = /\s*[-–,]?\s*\b(ausverkauft|ab\s*\d{1,2}(\s*j(ahren)?)?)\s*$/i
+// Formate aus Titel/Format-Angaben der Quellen (cleanTitle entfernt sie aus dem Titel)
+const showFormats = t => [[/\bimax\b/i, 'IMAX'], [/\b3d\b/i, '3D'], [/\bscreen\s?x\b/i, 'ScreenX']].filter(([re]) => re.test(t)).map(([, f]) => f)
 function cleanTitle(title) {
   return String(title || '').replace(/\s*\((wa:?\s*\d{4}|\d{4}|[^()]*\b(ut|untertitel|subtitles|fsk\s*folgt))\)/gi, ' ').replace(/\s*\([A-Z]{2,3}\)\s*$/, '')
     .replace(TITLE_NOISE, ' ').replace(FSK, '').replace(TITLE_NOISE, ' ').replace(/\s*[-–|:]\s*$/, '').replace(/\s+/g, ' ').trim()
@@ -99,7 +101,7 @@ async function scrapeYorck() {
       const fm = (x.formats || []).join(' ')
       out.push({ title: f.fields.title, date: x.startTime.slice(0, 10), time: x.startTime.slice(11, 16), locationId,
         version: /OmeU/.test(fm) ? 'OmeU' : /OmU/.test(fm) ? 'OmU' : /\bOV\b/.test(fm) ? 'OV' : 'DF',
-        ticketUrl: `https://www.yorck.de/de/filme/${f.fields.slug}`, source: 'yorck' })
+        ticketUrl: `https://www.yorck.de/de/filme/${f.fields.slug}`, source: 'yorck', fmtText: fm })
     }
   }
   return out
@@ -139,7 +141,7 @@ async function scrapeKinoheldCinema(slug, locationId) {
     }))
     return shows.filter(s => /^\d{1,2}:\d{2}$/.test(s.time)).map(s => ({
       title: s.title, date: parseDate(s.dayLabel), time: parseTime(s.time), locationId,
-      version: detectVersion(s.flags, s.labelTag, s.title), ticketUrl: s.href || url, source: 'kinoheld'
+      version: detectVersion(s.flags, s.labelTag, s.title), ticketUrl: s.href || url, source: 'kinoheld', fmtText: `${s.flags} ${s.labelTag}`
     })).filter(s => s.date)
   } finally { await page.close() }
 }
@@ -178,7 +180,7 @@ async function scrapeCinetixxCinema(cinemaId, locationId) {
       title: r.title.replace(/\s+[A-Za-z]{1,5},\s*ab\s*\d+\s*$/, '').replace(/\s+ab\s*\d+\s*$/, ''),
       date: parseDate(r.day), time: parseTime(r.time), locationId,
       version: detectVersion(r.lang.replace(/^Sprache:\s*/, '').split(',')[0], r.title.match(/\s([A-Za-z]{1,5}),\s*ab\s*\d+\s*$/)?.[1]),
-      ticketUrl: r.href ? `https://booking.cinetixx.de/frontend/${r.href}` : `https://booking.cinetixx.de/frontend/#/program/${cinemaId}`, source: 'cinetixx',
+      ticketUrl: r.href ? `https://booking.cinetixx.de/frontend/${r.href}` : `https://booking.cinetixx.de/frontend/#/program/${cinemaId}`, source: 'cinetixx', fmtText: r.lang,
     }))
   } finally { await page.close() }
 }
@@ -202,7 +204,7 @@ async function scrapeBabylon() {
     let version = detectVersion(intro)
     if (version === 'DF' && /tag-english-subtitles/.test(m.attr('class'))) version = 'OmeU'
     return { title: m.find('img').attr('alt') || m.find('.mix-title').text(), date, time: time.slice(0, 5), locationId: 4, version,
-      ticketUrl: 'https://babylonberlin.eu' + (m.find('a').attr('href') || '/programm'), source: 'babylon' }
+      ticketUrl: 'https://babylonberlin.eu' + (m.find('a').attr('href') || '/programm'), source: 'babylon', fmtText: intro }
   }).get()
 }
 
@@ -286,7 +288,7 @@ async function scrapeRegina() {
   return $('a.btn-time[data-date]').map((_, el) => {
     const a = $(el), title = (a.attr('aria-label') || '').match(/^Ticket für (.+) am \d/)?.[1]
     return { title, date: a.attr('data-date'), time: a.attr('data-time'), locationId: 38,
-      version: detectVersion(a.closest('tr').find('th span').text()), ticketUrl: 'https://www.kinoleipzig.com' + a.attr('href'), source: 'regina' }
+      version: detectVersion(a.closest('tr').find('th span').text()), ticketUrl: 'https://www.kinoleipzig.com' + a.attr('href'), source: 'regina', fmtText: a.closest('tr').find('th').text() }
   }).get()
 }
 
@@ -302,7 +304,7 @@ async function scrapeSchauburg() {   // Links relativ zu <base href> = Domain
     const a = e.find('.title a').first(), note = a.find('small').text()
     const title = a.clone().children().remove().end().text().replace(/\s*\(in [^)]*\)/i, '')
     return { title, date, time: parseTime(e.find('.time').text()), locationId: 40,
-      version: detectVersion(a.text(), note), ticketUrl: a.attr('href') ? new URL(a.attr('href'), 'https://www.schauburg-leipzig.de/').href : url, source: 'schauburg' }
+      version: detectVersion(a.text(), note), ticketUrl: a.attr('href') ? new URL(a.attr('href'), 'https://www.schauburg-leipzig.de/').href : url, source: 'schauburg', fmtText: note }
   }).get().filter(s => s.date && s.time)
 }
 
@@ -329,7 +331,7 @@ async function scrapeCinestarCinema(slug, locationId) {
         let date = null, fmt = ''
         for (const l of block.split('\n').map(s => s.trim()).filter(Boolean)) {
           if (/^(heute|morgen)$|^[a-z]{2},?\s*\d{1,2}\.\d{1,2}\.?$/i.test(l)) { date = parseDate(l); fmt = ''; continue }
-          if (/^\d{1,2}:\d{2}$/.test(l)) { if (date) out.push({ title, date, time: parseTime(l), locationId, version: detectVersion(fmt), ticketUrl: url, source: 'cinestar', imax: /\bimax\b/i.test(fmt) }); continue }
+          if (/^\d{1,2}:\d{2}$/.test(l)) { if (date) out.push({ title, date, time: parseTime(l), locationId, version: detectVersion(fmt), ticketUrl: url, source: 'cinestar', fmtText: fmt }); continue }
           fmt = l   // "2D", "OV", "Original (Untertitel)" … gilt für die folgenden Zeiten
         }
       } catch (e) { console.log(`  ⚠️ cinestar ${url}: ${e.message}`) }
@@ -401,7 +403,7 @@ async function scrapeZooPalast() {
       const rows = [...seen.values()]
       const date = `${iso.slice(0, 4)}-${iso.slice(4, 6)}-${iso.slice(6)}`
       out.push(...rows.filter(r => r.title && r.time).map(r => ({ title: r.title, date, time: parseTime(r.time), locationId: 30,
-        version: detectVersion(r.flags), ticketUrl: r.href ? base + r.href : base + '/programm', source: 'zoopalast' })))
+        version: detectVersion(r.flags), ticketUrl: r.href ? base + r.href : base + '/programm', source: 'zoopalast', fmtText: r.flags })))
     }
     if (!out.length) console.log(`  zoopalast: ${days.length} Tage, Filmboxen ${await page.$$eval('app-movie-box', b => b.length)}, Scrollsperre ${await page.evaluate(() => document.documentElement.classList.contains('cdk-global-scrollblock'))}, Fehler: ${failed.slice(0, 12).join(', ') || 'keine'}`)
     return out
@@ -413,11 +415,12 @@ async function scrapeZooPalast() {
 async function scrapeUci() {
   const url = 'https://www.uci-kinowelt.de/kinoprogramm/berlin-east-side-gallery/82/list'
   let html
-  // GitHub-Runner bekommen von UCI 403 (Bot-Schutz, nicht umgehen): dann das öffentliche Wochenprogramm bei kinoprogramm.com (ohne IMAX-Angabe)
+  // GitHub-Runner bekommen von UCI 403 (Bot-Schutz, nicht umgehen): dann das öffentliche Wochenprogramm bei kinoprogramm.com
+  // (Sprache, ScreenX = "EXPN"), IMAX und 3D aus dem Tagesprogramm von cinema.de
   try { html = await fetchText(url) } catch (e) {
-    console.log(`  uci: ${e.message}, nehme kinoprogramm.com + IMAX von cinema.de`)
-    const [shows, imax] = await Promise.all([scrapeUciKinoprogramm(), uciImaxFromCinemaDe().catch(err => { console.log(`  cinema.de: ${err.message}`); return new Set() })])
-    for (const s of shows) if (imax.has(`${s.date} ${s.time} ${normFilm(s.title)}`)) s.imax = true
+    console.log(`  uci: ${e.message}, nehme kinoprogramm.com + Formate von cinema.de`)
+    const [shows, fmts] = await Promise.all([scrapeUciKinoprogramm(), uciFormatsFromCinemaDe().catch(err => { console.log(`  cinema.de: ${err.message}`); return new Map() })])
+    for (const s of shows) s.fmtText = [s.fmtText, fmts.get(`${s.date} ${s.time} ${normFilm(s.title)}`)].join(' ')
     return shows
   }
   const $ = cheerio.load(html)
@@ -427,21 +430,21 @@ async function scrapeUci() {
       const d = $(a).attr('data-date'), v = $(a).attr('data-version') || ''
       return { title, date: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`, time: parseTime($(a).attr('data-time')), locationId: 42,
         version: /\bomeu\b/i.test(v) ? 'OmeU' : /\bomu\b/i.test(v) ? 'OmU' : /\bov\b/i.test(v) ? 'OV' : 'DF',
-        ticketUrl: $(a).attr('href') || url, source: 'uci', imax: /\bimax\b/i.test(v) }
+        ticketUrl: $(a).attr('href') || url, source: 'uci', fmtText: v }
     }).get()
   }).get()
 }
 
-const normFilm = t => String(t).toLowerCase().replace(/\([^)]*\)/g, '').replace(/[^a-z0-9äöüß]+/g, '')
-// cinema.de: Tagesprogramm (8 Tage) mit "(Imax)" im Titel; nur zur IMAX-Markierung der kinoprogramm.com-Daten
-async function uciImaxFromCinemaDe() {
-  const out = new Set(), base = 'https://www.cinema.de/kino/kinoprogramm/berlin/uci-kinowelt-berlin-east-side-gallery-luxe'
+const normFilm = t => String(t).toLowerCase().replace(/\([^)]*\)|\b3d\b/g, '').replace(/[^a-z0-9äöüß]+/g, '')
+// cinema.de: Tagesprogramm (8 Tage) mit "(Imax)" bzw. "3D" im Titel; nur zur Format-Markierung der kinoprogramm.com-Daten
+async function uciFormatsFromCinemaDe() {
+  const out = new Map(), base = 'https://www.cinema.de/kino/kinoprogramm/berlin/uci-kinowelt-berlin-east-side-gallery-luxe'
   const days = cheerio.load(await fetchText(base))('#edit-day option').map((_, o) => o.attribs.value).get().filter(Boolean)
   for (const day of days) {
     const $ = cheerio.load(await fetchText(`${base}?day=${day}`))
     $('.screenings-by-theater').each((_, el) => {
       const title = $(el).find('.movie').text().trim()
-      if (/\(imax\)/i.test(title)) $(el).find('.screening-time').each((_, t) => { out.add(`${day} ${parseTime($(t).text())} ${normFilm(title)}`) })
+      if (/\(imax\)|\b3d\b/i.test(title)) $(el).find('.screening-time').each((_, t) => { out.set(`${day} ${parseTime($(t).text())} ${normFilm(title)}`, title) })
     })
   }
   return out
@@ -456,7 +459,7 @@ async function scrapeUciKinoprogramm() {
       const v = $(g).attr('data-kino-week-version')   // deutsch, deutschexpn, originalfassung, ovexpn, original-mit-untertiteln, hindi-omu …
       return $(g).find('.kino-week-time').map((_, t) => ({ title: link.text().trim(), date: $(day).attr('data-kino-week-day'), time: parseTime($(t).text()), locationId: 42,
         version: /englisch/.test(v) ? 'OmeU' : /omu|untertitel/.test(v) ? 'OmU' : /^(original|ov)/.test(v) ? 'OV' : 'DF',
-        ticketUrl: base + (link.attr('href') || '').replace(/\|/g, '%7C'), source: 'kinoprogramm' })).get()
+        ticketUrl: base + (link.attr('href') || '').replace(/\|/g, '%7C'), source: 'kinoprogramm', fmtText: /expn/.test(v) ? 'screenx' : '' })).get()
     }).get()).get()
   }).get()
 }
@@ -486,7 +489,7 @@ async function scrapeCinemotion() {
     return rows.filter(r => r.title && /^\d{1,2}:\d{2}$/.test(r.time)).map(r => ({
       title: r.title, date: parseDate(r.date), time: parseTime(r.time), locationId: 29,
       version: /\bomeu\b/.test(r.attrs) ? 'OmeU' : /\b(omu|subtitled)\b/.test(r.attrs) ? 'OmU' : /\b(ov|of)\b/.test(r.attrs) ? 'OV' : 'DF',
-      ticketUrl: url, source: 'cinemotion',
+      ticketUrl: url, source: 'cinemotion', fmtText: r.attrs,
     }))
   } finally { await page.close() }
 }
@@ -510,7 +513,8 @@ async function main() {
 
   const from = today(), to = lastDay()
   all = all.filter(s => s.title && s.date && s.time && s.date >= from && s.date <= to)
-    .map(s => { const { imax, ...r } = s; return { ...r, title: niceTitle(s.title), filmKey: filmKey(s.title), ...(imax || /\bimax\b/i.test(s.title) ? { imax: true } : {}) } })
+    .map(s => { const { fmtText, ...r } = s; const formats = showFormats(`${s.title} ${fmtText || ''}`)
+      return { ...r, title: niceTitle(s.title), filmKey: filmKey(s.title), ...(formats.length ? { formats } : {}) } })
   // Kinos ohne Ergebnis (Seite down, Umbau): alte Vorstellungen behalten statt sie verschwinden zu lassen
   const got = new Set(all.map(s => s.locationId))
   const kept = old.filter(s => !got.has(s.locationId) && s.date >= from)
