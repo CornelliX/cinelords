@@ -412,7 +412,9 @@ async function scrapeZooPalast() {
 
 async function scrapeUci() {
   const url = 'https://www.uci-kinowelt.de/kinoprogramm/berlin-east-side-gallery/82/list'
-  const $ = cheerio.load(await fetchText(url))
+  // GitHub-Runner bekommen per fetch 403 (Bot-Schutz), dann im echten Browser
+  const html = await fetchText(url).catch(() => renderHtml(url, '.film-container'))
+  const $ = cheerio.load(html)
   return $('.film-container').map((_, el) => {
     const title = $(el).find('.film-container__description__text__eventtitle').text().trim()
     return $(el).find('a.badge-performance[data-date]').map((_, a) => {
